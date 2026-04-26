@@ -52,32 +52,55 @@ const getFileCategory = (ext: string): string => {
   return 'other'
 }
 
+const scanFile = async (filePath: string, appData: AppData): Promise<any> => {
+  const ext = path.extname(filePath)
+  const stats = await fs.stat(filePath)
+  const fileName = path.basename(filePath)
+  const savedStatus = appData.fileStatuses[filePath]
+  
+  return {
+    name: fileName,
+    path: filePath,
+    size: stats.size,
+    extension: ext,
+    category: getFileCategory(ext),
+    modifiedTime: stats.mtime.toISOString(),
+    status: savedStatus || 'pending'
+  }
+}
+
+const scanFolderRecursive = async (folderPath: string, appData: AppData): Promise<any[]> => {
+  const fileList: any[] = []
+  
+  try {
+    const files = await fs.readdir(folderPath, { withFileTypes: true })
+    
+    for (const file of files) {
+      const fullPath = path.join(folderPath, file.name)
+      
+      if (file.isFile()) {
+        const fileInfo = await scanFile(fullPath, appData)
+        fileList.push(fileInfo)
+      } else if (file.isDirectory()) {
+        try {
+          const subFolderFiles = await scanFolderRecursive(fullPath, appData)
+          fileList.push(...subFolderFiles)
+        } catch (error) {
+          console.error(`Error scanning subfolder ${fullPath}:`, error)
+        }
+      }
+    }
+  } catch (error) {
+    console.error(`Error scanning folder ${folderPath}:`, error)
+  }
+  
+  return fileList
+}
+
 const scanFolder = async (folderPath: string): Promise<any[]> => {
   try {
     const appData = await loadAppData()
-    const files = await fs.readdir(folderPath, { withFileTypes: true })
-    const fileList: any[] = []
-    
-    for (const file of files) {
-      if (file.isFile()) {
-        const filePath = path.join(folderPath, file.name)
-        const ext = path.extname(file.name)
-        const stats = await fs.stat(filePath)
-        
-        const savedStatus = appData.fileStatuses[filePath]
-        
-        fileList.push({
-          name: file.name,
-          path: filePath,
-          size: stats.size,
-          extension: ext,
-          category: getFileCategory(ext),
-          modifiedTime: stats.mtime.toISOString(),
-          status: savedStatus || 'pending'
-        })
-      }
-    }
-    
+    const fileList = await scanFolderRecursive(folderPath, appData)
     return fileList
   } catch (error) {
     console.error('Error scanning folder:', error)
